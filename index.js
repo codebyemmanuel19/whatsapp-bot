@@ -197,14 +197,19 @@ app.get("/webhook", (req, res) => {
   res.sendStatus(403);
 });
 
-app.post("/webhook", (req, res) => {
-  res.sendStatus(200);
+app.post("/webhook", async (req, res) => {
   const value = req.body.entry?.[0]?.changes?.[0]?.value;
   const message = value?.messages?.[0];
-  if (!message) return;
-  const name = value.contacts?.[0]?.profile?.name;
-  console.log("Message from", message.from, ":", message.text?.body || message.type);
-  handle(message, name).catch((e) => console.log("Error:", e.message));
+  if (message) {
+    const name = value.contacts?.[0]?.profile?.name;
+    console.log("Message from", message.from, ":", message.text?.body || message.type);
+    try {
+      await handle(message, name);
+    } catch (e) {
+      console.log("Error:", e.message);
+    }
+  }
+  res.sendStatus(200);
 });
 
 const PORT = process.env.PORT || 3000;
