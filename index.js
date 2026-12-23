@@ -30,6 +30,7 @@ const PERFUMES = [
     desc: "Soft, romantic and elegant. A favourite for gifts.",
     keywords: ["rose", "velvet"],
     image: "https://placehold.co/800x800/png?text=Velvet+Rose",
+    video: "/rose.mp4",
   },
   {
     id: "amber",
@@ -40,6 +41,7 @@ const PERFUMES = [
     desc: "Smooth and mysterious. Made for date nights.",
     keywords: ["amber", "nights"],
     image: "https://placehold.co/800x800/png?text=Amber+Nights",
+    video: "/amber.mp4",
   },
   {
     id: "citrus",
@@ -50,6 +52,7 @@ const PERFUMES = [
     desc: "Fresh and light. Perfect for the day and hot weather.",
     keywords: ["citrus", "bloom"],
     image: "https://placehold.co/800x800/png?text=Citrus+Bloom",
+    video: "/citrus.mp4",
   },
 ];
 // =========================================================
