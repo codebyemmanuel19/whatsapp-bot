@@ -4,22 +4,67 @@ const express = require("express");
 const app = express();
 app.use(express.json());
 
-// ===== BUSINESS SETTINGS: change these for each client =====
-const BUSINESS = {
-  name: "Demo Store",
-  hours: "Mon to Sat: 9am - 6pm\nSunday: Closed",
-  address: "12 Market Road, Lagos",
-  phone: "+234 000 000 0000",
-  products: [
-    { id: "p1", name: "Ankara Shirt", price: 12000 },
-    { id: "p2", name: "Leather Sandals", price: 8500 },
-    { id: "p3", name: "Classic Cap", price: 3500 },
-  ],
-};
-// ============================================================
+// ===== BRAND SETTINGS: change these for each client =====
+const BRAND = { name: "Velour Scents" };
 
-const sessions = new Map(); // remembers where each customer is in an order
+const PERFUMES = [
+  {
+    id: "oud",
+    name: "Oud Royale",
+    price: 85000,
+    size: "100ml",
+    notes: "Oud, amber, vanilla",
+    desc: "Deep, warm and luxurious. A signature scent for evenings and special occasions.",
+    keywords: ["oud", "royale"],
+    image: "https://placehold.co/800x800/png?text=Oud+Royale",
+  },
+  {
+    id: "rose",
+    name: "Velvet Rose",
+    price: 65000,
+    size: "100ml",
+    notes: "Rose, peony, musk",
+    desc: "Soft, romantic and elegant. A favourite for gifts.",
+    keywords: ["rose", "velvet"],
+    image: "https://placehold.co/800x800/png?text=Velvet+Rose",
+  },
+  {
+    id: "amber",
+    name: "Amber Nights",
+    price: 72000,
+    size: "100ml",
+    notes: "Amber, tonka bean, cedar",
+    desc: "Smooth and mysterious. Made for date nights.",
+    keywords: ["amber", "nights"],
+    image: "https://placehold.co/800x800/png?text=Amber+Nights",
+  },
+  {
+    id: "citrus",
+    name: "Citrus Bloom",
+    price: 48000,
+    size: "100ml",
+    notes: "Bergamot, neroli, white tea",
+    desc: "Fresh and light. Perfect for the day and hot weather.",
+    keywords: ["citrus", "bloom"],
+    image: "https://placehold.co/800x800/png?text=Citrus+Bloom",
+  },
+];
+// =========================================================
+
 const money = (n) => "N" + n.toLocaleString();
+
+function timeGreeting() {
+  const hour = Number(
+    new Date().toLocaleString("en-US", {
+      timeZone: "Africa/Lagos",
+      hour: "numeric",
+      hour12: false,
+    })
+  );
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 async function send(to, payload) {
   try {
@@ -43,48 +88,41 @@ async function send(to, payload) {
 
 const sendText = (to, body) => send(to, { type: "text", text: { body } });
 
-const sendMenu = (to, name) =>
+const sendProductCard = (to, p) =>
   send(to, {
     type: "interactive",
     interactive: {
-      type: "list",
-      header: { type: "text", text: BUSINESS.name },
+      type: "button",
+      header: { type: "image", image: { link: p.image } },
       body: {
-        text: `Hello${name ? " " + name : ""}! Welcome to ${BUSINESS.name}. How can we help you today?`,
+        text: `*${p.name}*\n${money(p.price)} | ${p.size}\nNotes: ${p.notes}\n\n${p.desc}`,
       },
-      footer: { text: "Tap the button below" },
+      footer: { text: BRAND.name },
       action: {
-        button: "View options",
-        sections: [
-          {
-            title: "Our services",
-            rows: [
-              { id: "products", title: "Products & prices" },
-              { id: "order", title: "Place an order" },
-              { id: "hours", title: "Hours & location" },
-              { id: "human", title: "Talk to a person" },
-            ],
-          },
+        buttons: [
+          { type: "reply", reply: { id: "buy_" + p.id, title: "Buy now" } },
+          { type: "reply", reply: { id: "more", title: "See other scents" } },
         ],
       },
     },
   });
 
-const sendProductList = (to) =>
+const sendScentList = (to, intro) =>
   send(to, {
     type: "interactive",
     interactive: {
       type: "list",
-      body: { text: "What would you like to order?" },
+      body: { text: intro },
+      footer: { text: BRAND.name },
       action: {
-        button: "Choose item",
+        button: "View scents",
         sections: [
           {
-            title: "Products",
-            rows: BUSINESS.products.map((p) => ({
-              id: p.id,
+            title: "Our perfumes",
+            rows: PERFUMES.map((p) => ({
+              id: "view_" + p.id,
               title: p.name,
-              description: money(p.price),
+              description: `${money(p.price)} | ${p.size}`,
             })),
           },
         ],
@@ -92,100 +130,62 @@ const sendProductList = (to) =>
     },
   });
 
-async function continueOrder(from, s, input) {
-  if (s.step === "item") {
-    const product = BUSINESS.products.find((p) => p.id === input);
-    if (!product) return sendProductList(from);
-    s.item = product;
-    s.step = "name";
-    return sendText(
-      from,
-      `Great choice: ${product.name} (${money(product.price)}).\n\nWhat is your full name?`
-    );
-  }
-  if (s.step === "name") {
-    s.name = input;
-    s.step = "address";
-    return sendText(from, "Thanks! What is your delivery address?");
-  }
-  if (s.step === "address") {
-    s.address = input;
-    sessions.delete(from);
-    const summary =
-      `New order\nItem: ${s.item.name} (${money(s.item.price)})\n` +
-      `Name: ${s.name}\nAddress: ${s.address}\nPhone: ${from}`;
-    console.log(summary);
-    // Optional: alert the business owner (add OWNER_NUMBER=234... to .env)
-    if (process.env.OWNER_NUMBER) sendText(process.env.OWNER_NUMBER, summary);
-    return sendText(
-      from,
-      `Thank you, ${s.name}! Your order is received.\n\n${summary}\n\nWe will contact you shortly to confirm. Type *menu* anytime.`
-    );
-  }
+function findPerfume(text) {
+  return PERFUMES.find((p) => p.keywords.some((k) => text.includes(k)));
 }
 
 async function handle(message, name) {
   const from = message.from;
-  let input = "";
 
-  if (message.type === "text") input = message.text.body.trim();
-  else if (message.type === "interactive")
-    input =
+  if (message.type === "interactive") {
+    const id =
       message.interactive.list_reply?.id ||
       message.interactive.button_reply?.id ||
       "";
-  else
-    return sendText(
-      from,
-      "Sorry, I can only read text messages for now. Type *menu* to see options."
-    );
-
-  const lower = input.toLowerCase();
-
-  if (["menu", "hi", "hello", "hey", "start"].includes(lower)) {
-    sessions.delete(from);
-    return sendMenu(from, name);
-  }
-  if (lower === "cancel") {
-    sessions.delete(from);
-    return sendText(from, "Order cancelled. Type *menu* to start again.");
-  }
-
-  const session = sessions.get(from);
-  if (session) return continueOrder(from, session, input);
-
-  const choice =
-    { "1": "products", "2": "order", "3": "hours", "4": "human" }[lower] || lower;
-
-  switch (choice) {
-    case "products": {
-      const list = BUSINESS.products
-        .map((p) => `- ${p.name}: ${money(p.price)}`)
-        .join("\n");
+    if (id.startsWith("view_")) {
+      const p = PERFUMES.find((x) => "view_" + x.id === id);
+      if (p) return sendProductCard(from, p);
+    }
+    if (id.startsWith("buy_")) {
+      const p = PERFUMES.find((x) => "buy_" + x.id === id);
       return sendText(
         from,
-        `Our products:\n\n${list}\n\nType *order* to buy, or *menu* for more options.`
+        `Great choice! ${p ? p.name : "That scent"} is on its way to your cart. Checkout opens in the next update.`
       );
     }
-    case "order":
-      sessions.set(from, { step: "item" });
-      return sendProductList(from);
-    case "hours":
-      return sendText(
-        from,
-        `${BUSINESS.name}\n\nOpening hours:\n${BUSINESS.hours}\n\nAddress: ${BUSINESS.address}`
-      );
-    case "human":
-      return sendText(
-        from,
-        `A team member will get back to you soon. You can also call ${BUSINESS.phone}.`
-      );
-    default:
-      return sendText(
-        from,
-        "Sorry, I did not understand that. Type *menu* to see what I can help with."
-      );
+    if (id === "more") {
+      return sendScentList(from, "Here are our scents. Tap one to see the price.");
+    }
+    return;
   }
+
+  if (message.type !== "text") {
+    return sendText(
+      from,
+      "Please type the name of the perfume you are asking about, for example: How much is Oud Royale?"
+    );
+  }
+
+  const text = message.text.body.toLowerCase();
+
+  // 1) Price question or scent name
+  const perfume = findPerfume(text);
+  if (perfume) return sendProductCard(from, perfume);
+
+  // 2) Greeting
+  if (/\b(hi|hello|hey|menu|start)\b/.test(text) || /good (morning|afternoon|evening)/.test(text)) {
+    const who = name ? ` ${name}` : "";
+    return sendScentList(
+      from,
+      `${timeGreeting()}${who}! Welcome to ${BRAND.name}. Tap below to see our scents and prices, or just type the name of a perfume.`
+    );
+  }
+
+  // 3) Anything else
+  return sendScentList(
+    from,
+    "Which perfume are you asking about? Tap below, or type its name."
+  );
 }
 
 app.get("/", (req, res) => res.send("My WhatsApp bot is running"));
