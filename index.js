@@ -142,8 +142,34 @@ const sendScentList = (to, intro) =>
     },
   });
 
-function findPerfume(text) {
-  return PERFUMES.find((p) => p.keywords.some((k) => text.includes(k)));
+function normalize(t) {
+  return t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+  }
+  return d[a.length][b.length];
+}
+
+function findPerfumes(text) {
+  const words = normalize(text).split(" ");
+  return PERFUMES.filter((p) =>
+    p.keywords.some((k) =>
+      words.some(
+        (w) => w === k || (w.length >= 5 && k.length >= 5 && distance(w, k) <= 1)
+      )
+    )
+  );
 }
 
 async function handle(message, name) {
@@ -181,8 +207,9 @@ async function handle(message, name) {
   const text = message.text.body.toLowerCase();
 
   // 1) Price question or scent name
-  const perfume = findPerfume(text);
-  if (perfume) return showProduct(from, perfume);
+  const found = findPerfumes(text);
+  if (found.length > 1) return sendScentList(from, "Which perfume do you mean? Tap one below.");
+  if (found.length === 1) return showProduct(from, found[0]);
 
   // 2) Greeting
   if (/\b(hi|hello|hey|menu|start)\b/.test(text) || /good (morning|afternoon|evening)/.test(text)) {
