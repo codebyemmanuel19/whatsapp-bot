@@ -3,9 +3,11 @@ const express = require("express");
 
 const app = express();
 app.use(express.json());
+app.use(express.static("public"));
 
 // ===== BRAND SETTINGS: change these for each client =====
 const BRAND = { name: "Velour Scents" };
+const BASE_URL = "https://whatsapp-bot-5k26.vercel.app";
 
 const PERFUMES = [
   {
@@ -17,6 +19,7 @@ const PERFUMES = [
     desc: "Deep, warm and luxurious. A signature scent for evenings and special occasions.",
     keywords: ["oud", "royale"],
     image: "https://placehold.co/800x800/png?text=Oud+Royale",
+    video: "/oud.mp4",
   },
   {
     id: "rose",
@@ -107,6 +110,16 @@ const sendProductCard = (to, p) =>
     },
   });
 
+async function showProduct(to, p) {
+  await sendProductCard(to, p);
+  if (p.video) {
+    await send(to, {
+      type: "video",
+      video: { link: BASE_URL + p.video, caption: p.name },
+    });
+  }
+}
+
 const sendScentList = (to, intro) =>
   send(to, {
     type: "interactive",
@@ -144,7 +157,7 @@ async function handle(message, name) {
       "";
     if (id.startsWith("view_")) {
       const p = PERFUMES.find((x) => "view_" + x.id === id);
-      if (p) return sendProductCard(from, p);
+      if (p) return showProduct(from, p);
     }
     if (id.startsWith("buy_")) {
       const p = PERFUMES.find((x) => "buy_" + x.id === id);
@@ -170,7 +183,7 @@ async function handle(message, name) {
 
   // 1) Price question or scent name
   const perfume = findPerfume(text);
-  if (perfume) return sendProductCard(from, perfume);
+  if (perfume) return showProduct(from, perfume);
 
   // 2) Greeting
   if (/\b(hi|hello|hey|menu|start)\b/.test(text) || /good (morning|afternoon|evening)/.test(text)) {
