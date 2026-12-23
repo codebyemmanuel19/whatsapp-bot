@@ -96,7 +96,9 @@ const sendProductCard = (to, p) =>
     type: "interactive",
     interactive: {
       type: "button",
-      header: { type: "image", image: { link: p.image } },
+      header: p.video
+        ? { type: "video", video: { link: BASE_URL + p.video } }
+        : { type: "image", image: { link: p.image } },
       body: {
         text: `*${p.name}*\n${money(p.price)} | ${p.size}\nNotes: ${p.notes}\n\n${p.desc}`,
       },
@@ -112,12 +114,6 @@ const sendProductCard = (to, p) =>
 
 async function showProduct(to, p) {
   await sendProductCard(to, p);
-  if (p.video) {
-    await send(to, {
-      type: "video",
-      video: { link: BASE_URL + p.video, caption: p.name },
-    });
-  }
 }
 
 const sendScentList = (to, intro) =>
