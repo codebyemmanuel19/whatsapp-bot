@@ -13,7 +13,7 @@ const VIDEO_VERSION = "2"; // change this number whenever you replace a video
 const PERFUMES = [
   {
     id: "oud",
-    name: "Oud Royale", 
+    name: "Oud Royale",  
     price: 85000,
     size: "100ml",
     notes: "Oud, amber, vanilla",
