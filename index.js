@@ -12,7 +12,7 @@ const BASE_URL = "https://whatsapp-bot-5k26.vercel.app";
 const PERFUMES = [
   {
     id: "oud",
-    name: "Oud Royale",
+    name: "Oud Royale", 
     price: 85000,
     size: "100ml",
     notes: "Oud, amber, vanilla",
