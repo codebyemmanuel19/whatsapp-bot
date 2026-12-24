@@ -8,6 +8,7 @@ app.use(express.static("public"));
 // ===== BRAND SETTINGS: change these for each client =====
 const BRAND = { name: "Velour Scents" };
 const BASE_URL = "https://whatsapp-bot-5k26.vercel.app";
+const VIDEO_VERSION = "2"; // change this number whenever you replace a video
 
 const PERFUMES = [
   {
@@ -100,7 +101,7 @@ const sendProductCard = (to, p) =>
     interactive: {
       type: "button",
       header: p.video
-        ? { type: "video", video: { link: BASE_URL + p.video } }
+        ? { type: "video", video: { link: BASE_URL + p.video + "?v=" + VIDEO_VERSION } }
         : { type: "image", image: { link: p.image } },
       body: {
         text: `*${p.name}*\n${money(p.price)} | ${p.size}\nNotes: ${p.notes}\n\n${p.desc}`,
