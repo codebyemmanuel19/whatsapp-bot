@@ -3,7 +3,7 @@ const express = require("express");
 
 const app = express();
 app.use(express.json());
-app.use(express.static("public"));
+app.use(express.static("public")); 
 
 // ===== BRAND SETTINGS: change these for each client =====
 const BRAND = { name: "Velour Scents" };
