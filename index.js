@@ -227,15 +227,146 @@ const sendQuantityButtons = (to, p) =>
     },
   });
 
+
+const DELIVERY = [
+  { id: "lagos", name: "Lagos", fee: 3000 },
+  { id: "abuja", name: "Abuja", fee: 5000 },
+  { id: "ph", name: "Port Harcourt", fee: 5000 },
+  { id: "other", name: "Other states", fee: 6500 },
+];
+const BANK = { bank: "Demo Bank", name: "Velour Scents Ltd", number: "0123456789" };
+
 async function chooseQuantity(from, qty) {
   const s = await getSession(from);
   const p = s && PERFUMES.find((x) => x.id === s.data.perfumeId);
   if (!p) return sendScentList(from, "Let us start again. Pick a perfume below.");
   await setSession(from, "name", { perfumeId: p.id, quantity: qty });
+  return sendText(from, `Noted: ${qty} x ${p.name} = ${money(p.price * qty)}.\n\nWhat is your full name?`);
+}
+
+const sendAreaList = (to) =>
+  send(to, {
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: { text: "Where should we deliver? The delivery fee depends on your area." },
+      footer: { text: BRAND.name },
+      action: {
+        button: "Choose area",
+        sections: [
+          {
+            title: "Delivery areas",
+            rows: DELIVERY.map((d) => ({
+              id: "area_" + d.id,
+              title: d.name,
+              description: "Delivery: " + money(d.fee),
+            })),
+          },
+        ],
+      },
+    },
+  });
+
+async function sendSummary(to, d) {
+  const p = PERFUMES.find((x) => x.id === d.perfumeId);
+  const subtotal = p.price * d.quantity;
+  const total = subtotal + d.fee;
+  const text =
+    `*Order summary*\n\n${d.quantity} x ${p.name}: ${money(subtotal)}\n` +
+    `Delivery (${d.areaName}): ${money(d.fee)}\n*Total: ${money(total)}*\n\n` +
+    `Name: ${d.name}\nAddress: ${d.address}`;
+  return send(to, {
+    type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text },
+      footer: { text: BRAND.name },
+      action: {
+        buttons: [
+          { type: "reply", reply: { id: "confirm", title: "Confirm order" } },
+          { type: "reply", reply: { id: "restart", title: "Start over" } },
+          { type: "reply", reply: { id: "cancel_order", title: "Cancel" } },
+        ],
+      },
+    },
+  });
+}
+
+async function confirmOrder(from) {
+  const s = await getSession(from);
+  if (!s || s.step !== "confirm") return sendScentList(from, "Let us start again. Pick a perfume below.");
+  const d = s.data;
+  const p = PERFUMES.find((x) => x.id === d.perfumeId);
+  const total = p.price * d.quantity + d.fee;
+  let orderId;
+  try {
+    const r = await pool.query(
+      "INSERT INTO orders (phone, name, perfume, quantity, area, address, delivery_fee, total, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'awaiting_payment') RETURNING id",
+      [from, d.name, p.name, d.quantity, d.areaName, d.address, d.fee, total]
+    );
+    orderId = r.rows[0].id;
+  } catch (e) {
+    console.log("DB error:", e.message);
+    return sendText(from, "Sorry, we could not save your order. Please try again in a moment.");
+  }
+  await setSession(from, "pay", { orderId, total });
+  const ref = "VS" + (1000 + orderId);
+  return send(from, {
+    type: "interactive",
+    interactive: {
+      type: "button",
+      body: {
+        text: `Order ${ref} saved.\n\nPlease pay *${money(total)}* by bank transfer:\n\nBank: ${BANK.bank}\nAccount name: ${BANK.name}\nAccount number: ${BANK.number}\nReference: ${ref}\n\nTap the button after you have paid.`,
+      },
+      footer: { text: BRAND.name },
+      action: { buttons: [{ type: "reply", reply: { id: "paid", title: "I have paid" } }] },
+    },
+  });
+}
+
+async function markPaid(from) {
+  const s = await getSession(from);
+  if (!s || s.step !== "pay") return sendText(from, "I could not find an order waiting for payment. Type *menu* to start.");
+  const id = s.data.orderId;
+  let order = null;
+  try {
+    const r = await pool.query("UPDATE orders SET status = 'payment_claimed' WHERE id = $1 RETURNING *", [id]);
+    order = r.rows[0];
+  } catch (e) {
+    console.log("DB error:", e.message);
+  }
+  await clearSession(from);
+  const ref = "VS" + (1000 + id);
+  if (process.env.OWNER_NUMBER && order) {
+    await sendText(
+      process.env.OWNER_NUMBER,
+      `NEW ORDER ${ref}\n${order.perfume} x ${order.quantity}\nTotal: ${money(order.total)}\nName: ${order.name}\nArea: ${order.area}\nAddress: ${order.address}\nPhone: ${order.phone}\n\nCustomer says they have paid. Please confirm in your bank app.`
+    );
+  }
   return sendText(
     from,
-    `Noted: ${qty} x ${p.name} = ${money(p.price * qty)}.\n\nNext we will collect your name and delivery details (coming in the next update). Type *cancel* to stop.`
+    `Thank you${order ? ", " + order.name : ""}! We have received your payment notice for order ${ref}. We will confirm your payment and update you soon. Type *menu* anytime.`
   );
+}
+
+async function checkoutText(from, sess, raw) {
+  const d = sess.data;
+  if (sess.step === "name") {
+    if (raw.length < 2 || raw.length > 60) return sendText(from, "Please send your full name.");
+    await setSession(from, "area", { ...d, name: raw });
+    return sendAreaList(from);
+  }
+  if (sess.step === "area") return sendAreaList(from);
+  if (sess.step === "address") {
+    if (raw.length < 8 || raw.length > 250)
+      return sendText(from, "Please send your full delivery address (house number, street and city).");
+    const next = { ...d, address: raw };
+    await setSession(from, "confirm", next);
+    return sendSummary(from, next);
+  }
+  if (sess.step === "confirm") return sendSummary(from, d);
+  if (sess.step === "pay")
+    return sendText(from, "Tap *I have paid* above after your transfer, or type *cancel*.");
 }
 
 async function handle(message, name) {
@@ -255,6 +386,24 @@ async function handle(message, name) {
       if (!p) return;
       await setSession(from, "quantity", { perfumeId: p.id });
       return sendQuantityButtons(from, p);
+    }
+    if (id.startsWith("area_")) {
+      const s = await getSession(from);
+      const area = DELIVERY.find((x) => "area_" + x.id === id);
+      if (!s || !area || !["area", "address"].includes(s.step))
+        return sendScentList(from, "Let us start again. Pick a perfume below.");
+      await setSession(from, "address", { ...s.data, areaId: area.id, areaName: area.name, fee: area.fee });
+      return sendText(from, `Delivery to ${area.name}: ${money(area.fee)}.\n\nSend your full delivery address (house number, street and city).`);
+    }
+    if (id === "confirm") return confirmOrder(from);
+    if (id === "paid") return markPaid(from);
+    if (id === "restart") {
+      await clearSession(from);
+      return sendScentList(from, "No problem. Pick a perfume below.");
+    }
+    if (id === "cancel_order") {
+      await clearSession(from);
+      return sendText(from, "Order cancelled. Type *menu* to start again.");
     }
     if (id.startsWith("qty_")) {
       return chooseQuantity(from, Number(id.slice(4)));
@@ -283,6 +432,12 @@ async function handle(message, name) {
     if (n >= 1 && n <= 10) return chooseQuantity(from, n);
   }
 
+
+  if (/^(menu|hi|hello|hey|start)$/.test(text.trim())) {
+    await clearSession(from);
+  } else if (sess && ["name", "area", "address", "confirm", "pay"].includes(sess.step)) {
+    return checkoutText(from, sess, message.text.body.trim());
+  }
 
   // 1) Price question or scent name
   const found = findPerfumes(text);
