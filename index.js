@@ -173,6 +173,71 @@ function findPerfumes(text) {
   );
 }
 
+const { Pool } = require("pg");
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+  max: 1,
+});
+pool.on("error", (e) => console.log("DB pool error:", e.message));
+
+async function getSession(phone) {
+  try {
+    const r = await pool.query("SELECT step, data FROM sessions WHERE phone = $1", [phone]);
+    return r.rows[0] || null;
+  } catch (e) {
+    console.log("DB error:", e.message);
+    return null;
+  }
+}
+
+async function setSession(phone, step, data) {
+  try {
+    await pool.query(
+      "INSERT INTO sessions (phone, step, data, updated_at) VALUES ($1, $2, $3, now()) ON CONFLICT (phone) DO UPDATE SET step = $2, data = $3, updated_at = now()",
+      [phone, step, JSON.stringify(data)]
+    );
+  } catch (e) {
+    console.log("DB error:", e.message);
+  }
+}
+
+async function clearSession(phone) {
+  try {
+    await pool.query("DELETE FROM sessions WHERE phone = $1", [phone]);
+  } catch (e) {
+    console.log("DB error:", e.message);
+  }
+}
+
+const sendQuantityButtons = (to, p) =>
+  send(to, {
+    type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text: `How many bottles of ${p.name}? Tap a number, or type it.` },
+      footer: { text: BRAND.name },
+      action: {
+        buttons: [
+          { type: "reply", reply: { id: "qty_1", title: "1 bottle" } },
+          { type: "reply", reply: { id: "qty_2", title: "2 bottles" } },
+          { type: "reply", reply: { id: "qty_3", title: "3 bottles" } },
+        ],
+      },
+    },
+  });
+
+async function chooseQuantity(from, qty) {
+  const s = await getSession(from);
+  const p = s && PERFUMES.find((x) => x.id === s.data.perfumeId);
+  if (!p) return sendScentList(from, "Let us start again. Pick a perfume below.");
+  await setSession(from, "name", { perfumeId: p.id, quantity: qty });
+  return sendText(
+    from,
+    `Noted: ${qty} x ${p.name} = ${money(p.price * qty)}.\n\nNext we will collect your name and delivery details (coming in the next update). Type *cancel* to stop.`
+  );
+}
+
 async function handle(message, name) {
   const from = message.from;
 
@@ -185,12 +250,14 @@ async function handle(message, name) {
       const p = PERFUMES.find((x) => "view_" + x.id === id);
       if (p) return showProduct(from, p);
     }
-    if (id.startsWith("buy_")) {
+        if (id.startsWith("buy_")) {
       const p = PERFUMES.find((x) => "buy_" + x.id === id);
-      return sendText(
-        from,
-        `Great choice! ${p ? p.name : "That scent"} is on its way to your cart. Checkout opens in the next update.`
-      );
+      if (!p) return;
+      await setSession(from, "quantity", { perfumeId: p.id });
+      return sendQuantityButtons(from, p);
+    }
+    if (id.startsWith("qty_")) {
+      return chooseQuantity(from, Number(id.slice(4)));
     }
     if (id === "more") {
       return sendScentList(from, "Here are our scents. Tap one to see the price.");
@@ -206,6 +273,16 @@ async function handle(message, name) {
   }
 
   const text = message.text.body.toLowerCase();
+  if (text.trim() === "cancel") {
+    await clearSession(from);
+    return sendText(from, "Order cancelled. Type *menu* to start again.");
+  }
+  const sess = await getSession(from);
+  if (sess && sess.step === "quantity" && /^\d{1,2}$/.test(text.trim())) {
+    const n = Number(text.trim());
+    if (n >= 1 && n <= 10) return chooseQuantity(from, n);
+  }
+
 
   // 1) Price question or scent name
   const found = findPerfumes(text);
